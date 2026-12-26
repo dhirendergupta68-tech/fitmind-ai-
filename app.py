@@ -1,291 +1,181 @@
-import os, sqlite3, datetime, math
+import os, csv, io, datetime
+import pandas as pd
 import streamlit as st
-
-APP_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(APP_DIR, "fitmind.db")
 
 st.set_page_config(page_title="FitMind AI", page_icon="💚", layout="wide")
 
-# ---------- Database ----------
-def db():
-    con = sqlite3.connect(DB_PATH, check_same_thread=False)
-    con.execute("""CREATE TABLE IF NOT EXISTS logs (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        created_at TEXT, category TEXT, detail TEXT, value REAL
-    )""")
-    return con
+st.markdown("""<style>
+.stApp{background:#f4f9f6;color:#10271c}
+section[data-testid="stSidebar"]{background:#fff}
+.hero{background:#0b5135;padding:30px 24px;border-radius:24px 24px 24px 6px;margin-bottom:18px}
+.hero h1{color:#fff;margin:0;font-size:2.3rem}.hero p{color:#cfeedd;margin:8px 0 0}
+div.stButton>button{background:#087747;color:#fff;border:0;border-radius:14px;min-height:56px;font-weight:600}
+div.stButton>button:hover{background:#065f39;color:#fff}
+[data-testid="stMetric"]{background:#fff;border-left:5px solid #35b779;padding:12px 16px;border-radius:10px}
+</style>""", unsafe_allow_html=True)
 
-def save_log(category, detail, value=None):
-    con = db()
-    con.execute("INSERT INTO logs(created_at, category, detail, value) VALUES(?,?,?,?)",
-                (datetime.datetime.now().isoformat(timespec="minutes"), category, detail, value))
-    con.commit()
-    con.close()
+hi = st.sidebar.selectbox("Language / भाषा", ["English", "हिंदी"]) == "हिंदी"
+def t(en, hindi): return hindi if hi else en
 
-def get_logs(category=None):
-    con = db()
-    if category:
-        rows = con.execute("SELECT created_at, detail, value FROM logs WHERE category=? ORDER BY id DESC LIMIT 30",
-                           (category,)).fetchall()
-    else:
-        rows = con.execute("SELECT created_at, category, detail, value FROM logs ORDER BY id DESC LIMIT 30").fetchall()
-    con.close()
-    return rows
+PAGES = {"home": ("🏠 Home", "🏠 होम"), "body": ("📊 My Dashboard", "📊 मेरा डैशबोर्ड"),
+         "diet": ("🥗 Diet Planner", "🥗 डाइट प्लानर"), "workout": ("🏋️ Workout Plan", "🏋️ वर्कआउट प्लान"),
+         "ai": ("💬 AI Assistant", "💬 AI सहायक"), "track": ("📈 Progress", "📈 प्रोग्रेस"),
+         "health": ("💊 Supplement Guide", "💊 सप्लीमेंट गाइड")}
+def name(p): return t(*PAGES[p])
+def go(p): st.session_state.page = p
 
-# ---------- Language ----------
-LANG = {
- "English": {
-  "tagline":"Your personal fitness, nutrition & wellness companion",
-  "home":"Overview", "assistant":"AI Assistant", "profile":"My Profile",
-  "diet":"Diet Planner", "workout":"Workout Library", "track":"Progress Tracker",
-  "health":"Medicine & Supplement Guide", "welcome":"Build healthy habits, one day at a time.",
-  "ask":"Ask a fitness or nutrition question", "send":"Get answer",
-  "disclaimer":"Educational information only — not a diagnosis or a substitute for a doctor, dietitian or pharmacist.",
- },
- "हिंदी": {
-  "tagline":"आपका व्यक्तिगत फिटनेस, डाइट और वेलनेस साथी",
-  "home":"होम", "assistant":"AI सहायक", "profile":"मेरी प्रोफ़ाइल",
-  "diet":"डाइट प्लानर", "workout":"वर्कआउट लाइब्रेरी", "track":"प्रोग्रेस ट्रैकर",
-  "health":"दवा और सप्लीमेंट गाइड", "welcome":"हर दिन छोटी अच्छी आदतें बनाएँ।",
-  "ask":"फिटनेस या डाइट से जुड़ा सवाल पूछें", "send":"जवाब पाएँ",
-  "disclaimer":"यह केवल सामान्य जानकारी है—डॉक्टर, डाइटीशियन या फार्मासिस्ट की सलाह का विकल्प नहीं।",
- }
-}
+# Each visitor's data stays in their own session (not shared with others)
+st.session_state.setdefault("logs", [])
+st.sidebar.title("💚 FitMind AI")
+page = st.sidebar.radio(t("Go to", "जाएँ"), list(PAGES), format_func=name, key="page")
+DISCLAIMER = t("Educational information only, not a substitute for a doctor or dietitian.",
+               "केवल सामान्य जानकारी, डॉक्टर या डाइटीशियन की सलाह का विकल्प नहीं।")
 
-if "language" not in st.session_state:
-    st.session_state.language = "English"
-lang_choice = st.sidebar.selectbox("Language / भाषा", ["English", "हिंदी"],
-                                   index=0 if st.session_state.language=="English" else 1)
-st.session_state.language = lang_choice
-T = LANG[lang_choice]
+def add_log(kind, item, value):
+    st.session_state.logs.append({"date": str(datetime.date.today()), "type": kind, "item": item, "value": value})
 
-st.sidebar.markdown("# 💚 FitMind AI")
-st.sidebar.caption(T["tagline"])
-pages = [T["home"], T["assistant"], T["profile"], T["diet"], T["workout"], T["track"], T["health"]]
-page = st.sidebar.radio("Navigate / जाएँ", pages)
-st.sidebar.divider()
-st.sidebar.caption("White • Green • Simple")
-st.sidebar.caption("Your data is stored locally in this app's SQLite database.")
+if page != "home":
+    st.button(t("⬅ Home", "⬅ होम"), on_click=go, args=("home",))
+    st.title(name(page))
 
-# ---------- Styling ----------
-st.markdown("""
-<style>
-.stApp {background:#f7faf8;color:#17231d}
-section[data-testid="stSidebar"] {background:#ffffff;border-right:1px solid #e4eee8}
-.hero {background:linear-gradient(120deg,#ffffff,#eaf7ef);padding:28px;border:1px solid #dcece2;border-radius:22px}
-.hero h1 {color:#11623e;font-size:2.45rem;margin-bottom:4px}
-.hero p {color:#52665a;font-size:1.05rem}
-.metric {background:white;border:1px solid #e2ece5;padding:18px;border-radius:16px}
-.smallnote {color:#63736a;font-size:.88rem}
-div.stButton>button {background:#087747;color:white;border-radius:10px;border:0}
-div.stButton>button:hover {background:#065f39;color:white}
-</style>
-""", unsafe_allow_html=True)
+if page == "home":
+    st.markdown(f'<div class="hero"><h1>FitMind AI 💚</h1><p>{t("Build healthy habits, one day at a time.", "हर दिन एक अच्छी आदत।")}</p></div>', unsafe_allow_html=True)
+    cols = st.columns(2)
+    for i, p in enumerate(list(PAGES)[1:]):
+        cols[i % 2].button(name(p), on_click=go, args=(p,), use_container_width=True)
+    tips = [t("Walk for 10 minutes after a meal.", "खाने के बाद 10 मिनट टहलें।"),
+            t("Add a protein food to every meal.", "हर भोजन में प्रोटीन वाली चीज़ शामिल करें।"),
+            t("Aim for 7 to 9 hours of sleep.", "7 से 9 घंटे की नींद लें।")]
+    st.success(t("Today's tip: ", "आज की टिप: ") + tips[datetime.date.today().toordinal() % 3])
 
-def card(title, body):
-    st.markdown(f'<div class="metric"><b>{title}</b><br><span>{body}</span></div>', unsafe_allow_html=True)
-
-def bmi_calc(weight, height_cm):
-    return weight / ((height_cm/100)**2)
-
-def calorie_estimate(sex, age, weight, height, activity, goal):
-    # Mifflin-St Jeor estimate; general estimate only
-    base = 10*weight + 6.25*height - 5*age + (5 if sex=="Male" else -161)
-    tdee = base * activity
-    return max(1200, round(tdee + ( -400 if goal=="Lose weight" else 300 if goal=="Gain weight" else 0)))
-
-def safe_answer(q, language):
-    ql = q.lower()
-    if any(x in ql for x in ["dose", "dosage", "कितनी गोली", "कितनी दवा", "दवा खाऊ", "medicine for", "antibiotic"]):
-        return ("I can explain general medicine information, but I can’t choose a medicine or dose for you. "
-                "Please ask a qualified doctor or pharmacist, especially if you have symptoms, take other medicines, "
-                "or have a medical condition. If symptoms are severe or sudden, seek urgent medical care." if language=="English" else
-                "मैं सामान्य दवा-संबंधी जानकारी समझा सकता हूँ, लेकिन आपके लिए दवा या उसकी डोज़ तय नहीं कर सकता। "
-                "लक्षण, दूसरी दवाएँ या कोई बीमारी होने पर योग्य डॉक्टर/फार्मासिस्ट से पूछें। गंभीर या अचानक लक्षण हों तो तुरंत चिकित्सा सहायता लें।")
-    if any(x in ql for x in ["chest pain","can't breathe","cannot breathe","बेहोश","सीने में दर्द","सांस नहीं"]):
-        return ("This may be urgent. Please seek emergency medical care now rather than relying on a chat response." if language=="English" else
-                "यह आपात स्थिति हो सकती है। चैट के जवाब पर निर्भर न रहें—अभी तुरंत आपात चिकित्सा सहायता लें।")
-    if language=="हिंदी":
-        return ("अच्छा सवाल है। सामान्य तौर पर फिटनेस और डाइट के लिए नियमितता, पर्याप्त नींद, संतुलित भोजन और धीरे-धीरे बढ़ाई गई गतिविधि मददगार होती है। "
-                "अपने लक्ष्य, उम्र, स्वास्थ्य स्थिति और रोज़मर्रा की गतिविधि के अनुसार योजना बदलें। "
-                "यदि आप अपना लक्ष्य और वर्तमान दिनचर्या बताएँ, तो मैं सामान्य मार्गदर्शन दे सकता हूँ।\n\n"
-                "ध्यान दें: यह AI demo जवाब है। वास्तविक AI जवाब पाने के लिए OpenAI API key सेट करें।")
-    return ("Good question. In general, sustainable fitness comes from consistency, adequate sleep, balanced meals and gradually progressive activity. "
-            "Adjust plans for your goal, age, health conditions and daily activity. Share your goal and routine for more relevant general guidance.\n\n"
-            "Note: This is a built-in demo response. Add an OpenAI API key to enable generated AI answers.")
-
-# ---------- Pages ----------
-if page == T["home"]:
-    st.markdown(f"""
-    <div class="hero">
-      <h1>FitMind AI 💚</h1>
-      <p>{T["tagline"]}</p>
-      <h3>{T["welcome"]}</h3>
-    </div>
-    """, unsafe_allow_html=True)
-    st.write("")
-    c1,c2,c3 = st.columns(3)
-    with c1: card("🥗 "+T["diet"], "Personal calorie estimate and practical meal ideas")
-    with c2: card("🏋️ "+T["workout"], "Exercise categories with video search links")
-    with c3: card("💬 "+T["assistant"], "Ask questions in English or Hindi")
-    st.subheader("Quick start / जल्दी शुरू करें")
-    a,b = st.columns(2)
-    with a:
-        if st.button("Calculate my BMI / BMI निकालें", use_container_width=True):
-            st.session_state.quick_page = T["profile"]
-            st.info("Open My Profile from the sidebar to enter your details.")
-    with b:
-        if st.button("Explore workouts / वर्कआउट देखें", use_container_width=True):
-            st.session_state.quick_page = T["workout"]
-            st.info("Choose Workout Library from the sidebar.")
-    st.info(T["disclaimer"])
-
-elif page == T["profile"]:
-    st.title("👤 "+T["profile"])
-    st.write("Enter details to estimate BMI and daily energy needs. These are screening estimates, not medical measurements.")
-    with st.form("profile_form"):
-        col1,col2 = st.columns(2)
-        with col1:
-            age = st.number_input("Age / उम्र", 15, 100, 28)
-            sex = st.selectbox("Sex used for calorie equation", ["Male","Female"])
-            height = st.number_input("Height (cm) / लंबाई", 120.0, 230.0, 170.0)
-        with col2:
-            weight = st.number_input("Weight (kg) / वजन", 30.0, 250.0, 90.0)
-            activity_label = st.selectbox("Activity / गतिविधि", ["Sedentary","Light","Moderate","Very active"])
-            goal = st.selectbox("Goal / लक्ष्य", ["Lose weight","Maintain weight","Gain weight"])
-        submitted = st.form_submit_button("Calculate / कैलकुलेट करें")
-    if submitted:
-        activity = {"Sedentary":1.2,"Light":1.375,"Moderate":1.55,"Very active":1.725}[activity_label]
-        bmi = bmi_calc(weight,height)
-        kcal = calorie_estimate(sex,age,weight,height,activity,goal)
-        x,y = st.columns(2)
+elif page == "body":
+    with st.form("body"):
+        a, b = st.columns(2)
+        age = a.number_input(t("Age", "उम्र"), 15, 100, 28)
+        sex = a.selectbox(t("Sex (for calorie formula)", "लिंग (कैलोरी फ़ॉर्मूला के लिए)"), ["Male", "Female"])
+        height = a.number_input(t("Height (cm)", "लंबाई (cm)"), 120.0, 230.0, 170.0)
+        weight = b.number_input(t("Weight (kg)", "वज़न (kg)"), 30.0, 250.0, 70.0)
+        act = b.selectbox(t("Activity", "गतिविधि"), ["Sedentary", "Light", "Moderate", "Very active"])
+        goal = b.selectbox(t("Goal", "लक्ष्य"), ["Lose weight", "Maintain weight", "Gain weight"])
+        ok = st.form_submit_button(t("Calculate", "कैलकुलेट करें"))
+    if ok and age < 18:
+        st.info(t("Adult BMI and calorie targets don't apply under 18. Please talk to a doctor or dietitian with a parent.",
+                  "18 साल से कम उम्र पर वयस्कों वाले BMI और कैलोरी लक्ष्य लागू नहीं होते। माता-पिता के साथ डॉक्टर या डाइटीशियन से बात करें।"))
+    elif ok:
+        m = height / 100
+        bmi = weight / m**2
+        factor = {"Sedentary": 1.2, "Light": 1.375, "Moderate": 1.55, "Very active": 1.725}[act]
+        tdee = (10*weight + 6.25*height - 5*age + (5 if sex == "Male" else -161)) * factor
+        change = {"Lose weight": -400, "Maintain weight": 0, "Gain weight": 300}[goal]
+        if bmi < 18.5 and change < 0:
+            change = 0
+            st.warning(t("Your BMI is low, so no calorie cut is suggested. Please see a doctor.",
+                         "आपका BMI कम है, इसलिए कैलोरी घटाने की सलाह नहीं है। डॉक्टर से मिलें।"))
+        ref = min(weight, 25*m**2)
+        x, y = st.columns(2)
         x.metric("BMI", f"{bmi:.1f}")
-        y.metric("Estimated daily calories", f"{kcal:,} kcal")
-        if bmi < 18.5: st.warning("BMI is below the usual adult reference range. Consider professional advice.")
-        elif bmi < 25: st.success("BMI is within the usual adult reference range.")
-        elif bmi < 30: st.warning("BMI is in the overweight screening range.")
-        else: st.warning("BMI is in the obesity screening range. BMI is not a diagnosis.")
-        st.caption("Calorie estimates can be inaccurate, particularly for adolescents, pregnancy, older adults and some medical conditions.")
+        y.metric(t("Calories per day", "रोज़ की कैलोरी"), f"{max(1200, round(tdee + change)):,}")
+        x.metric(t("Protein per day", "रोज़ का प्रोटीन"), f"{ref*1.2:.0f}–{ref*1.6:.0f} g")
+        y.metric(t("Healthy weight range", "स्वस्थ वज़न सीमा"), f"{18.5*m*m:.0f}–{24.9*m*m:.0f} kg")
+        st.caption(t("Estimates only. They may not suit pregnancy, kidney disease or other conditions.",
+                     "ये केवल अनुमान हैं। गर्भावस्था, किडनी रोग या दूसरी बीमारी में लागू न भी हों।"))
 
-elif page == T["assistant"]:
-    st.title("💬 "+T["assistant"])
-    st.caption("Ask in English or Hindi. For AI-generated responses, configure OPENAI_API_KEY.")
-    question = st.text_area(T["ask"], height=120, placeholder="e.g. How can I build a beginner workout routine? / शुरुआती वर्कआउट कैसे शुरू करूँ?")
-    if st.button(T["send"], type="primary"):
-        if not question.strip():
-            st.warning("Please enter a question.")
+elif page == "diet":
+    kind = st.selectbox(t("Diet preference", "खाने की पसंद"), ["Vegetarian", "Vegan", "Eggitarian", "Non-vegetarian"])
+    menu = {
+        "Vegetarian": (["Vegetable poha + curd", "Oats + milk + nuts", "Besan chilla + curd"],
+                       ["Roti + dal + sabzi + salad", "Rice + rajma + salad", "Roti + chole + curd"],
+                       ["Paneer sabzi + roti", "Soya pulao + raita", "Dal khichdi + curd"]),
+        "Vegan": (["Oats + soy milk + nuts", "Vegetable poha + peanuts", "Besan chilla"],
+                  ["Roti + dal + sabzi + salad", "Rice + rajma + salad", "Roti + chole"],
+                  ["Tofu sabzi + roti", "Soya pulao", "Dal khichdi + vegetables"]),
+        "Eggitarian": (["Eggs + toast", "Vegetable poha + boiled egg", "Oats + milk + nuts"],
+                       ["Roti + dal + sabzi + curd", "Egg curry + rice", "Rice + rajma + salad"],
+                       ["Egg bhurji + roti", "Paneer sabzi + roti", "Dal khichdi + curd"]),
+        "Non-vegetarian": (["Eggs + toast", "Oats + milk + nuts", "Vegetable poha + boiled egg"],
+                           ["Chicken curry + rice + salad", "Roti + dal + sabzi", "Fish curry + rice"],
+                           ["Grilled chicken + vegetables + roti", "Dal khichdi + curd", "Egg bhurji + roti"])}[kind]
+    days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    plan = [{"Day": d, "Breakfast": menu[0][i % 3], "Lunch": menu[1][(i+1) % 3],
+             "Snack": ["Fruit", "Roasted chana", "Fruit + nuts"][(i+2) % 3], "Dinner": menu[2][i % 3]}
+            for i, d in enumerate(days)]
+    for row in plan:
+        with st.expander(row["Day"]):
+            for k in ["Breakfast", "Lunch", "Snack", "Dinner"]:
+                st.write(f"**{k}:** {row[k]}")
+    st.download_button(t("Download week plan", "हफ़्ते का प्लान डाउनलोड करें"),
+                       pd.DataFrame(plan).to_csv(index=False), "fitmind_diet.csv")
+
+elif page == "workout":
+    level = st.radio(t("Level", "स्तर"), ["Beginner", "Intermediate"], horizontal=True)
+    sets = "2 × 10" if level == "Beginner" else "3 × 12"
+    week = [("Mon: Legs", ["Squat", "Lunge", "Glute bridge"]), ("Tue: Chest and arms", ["Push-up", "Chair dip", "Shoulder press"]),
+            ("Wed: Walk and mobility", ["Brisk walk", "Yoga stretch"]), ("Thu: Back and core", ["Backpack row", "Bird dog", "Plank"]),
+            ("Fri: Full body", ["Squat", "Push-up", "Glute bridge"]), ("Sat: Cardio", ["Cycling", "Brisk walk"]), ("Sun: Rest", [])]
+    for day, moves in week:
+        with st.expander(day):
+            if not moves:
+                st.write(t("Rest and recover.", "आराम करें।"))
+            for mv in moves:
+                timed = mv in ("Brisk walk", "Yoga stretch", "Cycling", "Plank")
+                amount = ("20–30 sec" if mv == "Plank" else "15–30 min") if timed else sets
+                st.link_button(f"▶ {mv}: {amount}", "https://www.youtube.com/results?search_query=" + mv.replace(" ", "+") + "+proper+form", use_container_width=True)
+    st.warning(t("Stop if you feel sharp pain, dizziness or chest discomfort.", "तेज़ दर्द, चक्कर या सीने में तकलीफ़ हो तो रुक जाएँ।"))
+
+elif page == "ai":
+    q = st.chat_input(t("Ask about fitness or food", "फिटनेस या खाने के बारे में पूछें"))
+    if q:
+        st.chat_message("user").write(q)
+        low = q.lower()
+        key = os.getenv("OPENAI_API_KEY", "").strip()
+        if any(w in low for w in ["chest pain", "can't breathe", "cannot breathe", "बेहोश", "सीने में दर्द", "सांस नहीं"]):
+            ans = t("This may be urgent. Get emergency medical care now.", "यह आपात स्थिति हो सकती है। तुरंत आपात चिकित्सा सहायता लें (112)।")
+        elif any(w in low for w in ["dose", "dosage", "medicine for", "antibiotic", "कितनी गोली", "कितनी दवा", "दवा"]):
+            ans = t("I can't choose a medicine or dose. Please ask a doctor or pharmacist.", "मैं दवा या डोज़ तय नहीं कर सकता। डॉक्टर या फार्मासिस्ट से पूछें।")
         else:
-            api_key = os.getenv("OPENAI_API_KEY", "").strip()
-            if api_key:
+            ans = t("Demo answer: stay regular, sleep well, eat balanced meals and increase activity slowly.",
+                    "डेमो जवाब: नियमित रहें, अच्छी नींद लें, संतुलित खाएँ और गतिविधि धीरे-धीरे बढ़ाएँ।")
+            if key:
                 try:
                     from openai import OpenAI
-                    client = OpenAI(api_key=api_key)
-                    response = client.responses.create(
-                        model=os.getenv("OPENAI_MODEL","gpt-4.1-mini"),
-                        instructions=("You are FitMind AI, a cautious fitness and nutrition education assistant. "
-                                      "Answer in the user's language. Do not diagnose, prescribe medicines, recommend drug dosages, "
-                                      "or replace clinicians. For medication decisions, direct users to a doctor/pharmacist. "
-                                      "Mention uncertainty and red flags. Give general, safe fitness and nutrition education."),
-                        input=question
-                    )
-                    answer = response.output_text
-                except Exception as e:
-                    answer = safe_answer(question, lang_choice) + "\n\nAPI error: " + str(e)
-            else:
-                answer = safe_answer(question, lang_choice)
-            st.markdown("### FitMind AI")
-            st.write(answer)
-            save_log("question", question[:500])
-    st.info(T["disclaimer"])
+                    ans = OpenAI(api_key=key).responses.create(
+                        model=os.getenv("OPENAI_MODEL", "gpt-4.1-mini"),
+                        instructions="You are a cautious fitness and nutrition educator. Answer in the user's language. Never diagnose, prescribe or give drug doses.",
+                        input=q).output_text
+                except Exception:
+                    st.error(t("AI is unavailable right now, showing a demo answer.", "AI अभी उपलब्ध नहीं है, डेमो जवाब दिख रहा है।"))
+        st.chat_message("assistant").write(ans)
 
-elif page == T["diet"]:
-    st.title("🥗 "+T["diet"])
-    st.write("Simple meal ideas. Adjust portions to your needs, culture, budget and health requirements.")
-    diet_type = st.selectbox("Diet preference", ["Vegetarian","Vegan","Eggitarian","Non-vegetarian"])
-    goal = st.selectbox("Goal", ["Weight loss","Maintenance","Muscle gain"])
-    if diet_type == "Vegetarian":
-        meals = [
-            ("Breakfast","Oats or vegetable poha + curd / दूध"),
-            ("Lunch","2–3 rotis + dal/rajma/chole + sabzi + salad"),
-            ("Snack","Fruit + roasted chana or unsweetened yogurt"),
-            ("Dinner","Paneer/tofu/soya + vegetables + roti or rice")
-        ]
-    elif diet_type == "Vegan":
-        meals = [("Breakfast","Oats with fortified soy milk + nuts"),("Lunch","Dal/chickpeas + rice/roti + vegetables"),
-                 ("Snack","Fruit + roasted chana"),("Dinner","Tofu/soy chunks + vegetables + grains")]
-    elif diet_type == "Eggitarian":
-        meals = [("Breakfast","Eggs + whole-grain toast or poha"),("Lunch","Dal + roti + vegetables + curd"),
-                 ("Snack","Fruit + yogurt"),("Dinner","Egg bhurji + vegetables + roti")]
-    else:
-        meals = [("Breakfast","Eggs + whole-grain toast"),("Lunch","Chicken/fish + rice/roti + vegetables"),
-                 ("Snack","Fruit + yogurt"),("Dinner","Dal + lean protein + vegetables")]
-    st.subheader(f"{goal} • {diet_type}")
-    for m,d in meals:
-        st.markdown(f"**{m}:** {d}")
-    st.caption("This is an example template, not a personalized clinical diet. If you have diabetes, kidney disease, food allergies, pregnancy or an eating disorder, seek a registered dietitian/clinician's guidance.")
-    st.download_button("Download meal ideas", "\n".join(f"{m}: {d}" for m,d in meals), file_name="fitmind_meal_ideas.txt")
+elif page == "track":
+    with st.form("log", clear_on_submit=True):
+        kind = st.selectbox(t("What to log", "क्या दर्ज करें"), ["Weight (kg)", "Exercise (minutes)", "Water (glasses)"])
+        val = st.number_input(t("Value", "संख्या"), 1.0, 600.0, 30.0)
+        if st.form_submit_button(t("Save", "सेव करें")):
+            add_log(kind, kind, val)
+    up = st.file_uploader(t("Restore a saved file", "सेव की हुई फ़ाइल वापस लाएँ"), type="csv")
+    if up and st.button(t("Restore", "वापस लाएँ")):
+        st.session_state.logs = [dict(r, value=float(r["value"])) for r in csv.DictReader(io.StringIO(up.getvalue().decode("utf-8")))]
+    if st.session_state.logs:
+        df = pd.DataFrame(st.session_state.logs)
+        for kind, group in df.groupby("type"):
+            st.subheader(kind)
+            st.line_chart(group.reset_index(drop=True)["value"])
+        st.dataframe(df, use_container_width=True)
+        st.download_button(t("Download my data", "मेरा डेटा डाउनलोड करें"), df.to_csv(index=False), "fitmind_progress.csv")
+    st.info(t("Data is cleared when you close or refresh the page. Download it to keep it.",
+              "पेज बंद या रिफ़्रेश करने पर डेटा मिट जाता है। रखने के लिए डाउनलोड करें।"))
 
-elif page == T["workout"]:
-    st.title("🏋️ "+T["workout"])
-    st.write("Choose a category to find demonstrations. Check technique and start with a manageable level.")
-    categories = {
-        "Beginner full body":"beginner full body workout proper form",
-        "Chest":"chest workout exercise form",
-        "Back":"back workout exercise form",
-        "Legs":"leg workout squat lunge form",
-        "Arms":"biceps triceps workout exercise form",
-        "Core":"beginner core workout safe form",
-        "Yoga & mobility":"beginner yoga mobility routine",
-        "Home workout":"no equipment home workout beginner"
-    }
-    for title, query in categories.items():
-        with st.expander(title):
-            st.write("Watch demonstrations and compare technique from qualified trainers.")
-            st.link_button("Search workout videos / वीडियो देखें",
-                           "https://www.youtube.com/results?search_query="+query.replace(" ","+"))
-    st.warning("Stop if you feel sharp pain, dizziness, chest discomfort or unusual breathlessness. Seek medical advice when needed.")
-
-elif page == T["track"]:
-    st.title("📈 "+T["track"])
-    tab1,tab2 = st.tabs(["Log weight","Activity log"])
-    with tab1:
-        with st.form("weight_form"):
-            w = st.number_input("Weight (kg)", 25.0, 300.0, 75.0, step=0.1)
-            note = st.text_input("Note (optional)")
-            ok = st.form_submit_button("Save weight")
-        if ok:
-            save_log("weight", note or "Weight entry", float(w))
-            st.success("Saved locally.")
-        rows = get_logs("weight")
-        if rows:
-            st.dataframe([{"Date":r[0][:16],"Note":r[1],"Weight (kg)":r[2]} for r in rows], use_container_width=True)
-    with tab2:
-        with st.form("activity_form"):
-            activity = st.selectbox("Activity", ["Walking","Strength training","Cycling","Yoga","Other"])
-            minutes = st.number_input("Minutes", 1, 600, 30)
-            ok2 = st.form_submit_button("Save activity")
-        if ok2:
-            save_log("activity", activity, float(minutes))
-            st.success("Activity saved locally.")
-        rows = get_logs("activity")
-        if rows:
-            st.dataframe([{"Date":r[0][:16],"Activity":r[1],"Minutes":r[2]} for r in rows], use_container_width=True)
-
-elif page == T["health"]:
-    st.title("💊 "+T["health"])
-    st.write("Plain-language educational topics about common nutrients and supplements.")
+elif page == "health":
     topics = {
-      "Vitamin B12":"Vitamin B12 supports red blood cell formation and normal nerve function. Deficiency should be assessed with a clinician; treatment depends on the cause and test results.",
-      "Vitamin D":"Vitamin D helps the body absorb calcium and supports bone health. Excess supplementation can be harmful; testing and dosing decisions should be discussed with a clinician.",
-      "Protein powder":"Protein powder is a convenient food supplement, not a medicine. Check ingredients, allergens, quality testing and whether it is needed to meet dietary protein needs.",
-      "Creatine":"Creatine monohydrate is among the better-studied sports supplements for some strength and high-intensity exercise outcomes. People with kidney disease, pregnancy or relevant medicines should ask a clinician first.",
-      "Iron":"Iron supplements are not appropriate for everyone. Unnecessary iron can be harmful; confirm deficiency and the right treatment with a healthcare professional.",
-      "Painkillers":"Pain medicines differ in risks and interactions. Do not combine products or exceed label directions; ask a pharmacist/doctor if unsure."
-    }
-    for topic, desc in topics.items():
-        with st.expander(topic):
-            st.write(desc)
-    st.error("Do not use this website to self-diagnose, start/stop prescription medicines, or decide doses. For urgent symptoms, contact emergency services.")
+        "Vitamin B12": t("Supports red blood cells and nerves. A clinician should assess deficiency.", "ख़ून की कोशिकाओं और नसों के लिए ज़रूरी। कमी की जाँच डॉक्टर से कराएँ।"),
+        "Vitamin D": t("Helps absorb calcium. Too much can harm; discuss testing and dose.", "कैल्शियम सोखने में मदद करता है। ज़्यादा लेना नुकसानदायक हो सकता है।"),
+        "Protein powder": t("A food supplement, not a medicine. Check ingredients and allergens.", "यह फ़ूड सप्लीमेंट है, दवा नहीं। सामग्री और एलर्जी जाँचें।"),
+        "Creatine": t("Well studied for strength. Ask a doctor first if you have kidney disease, are pregnant or take medicines.", "ताक़त के लिए अच्छी तरह अध्ययन किया गया। किडनी रोग, गर्भावस्था या दवा चल रही हो तो पहले डॉक्टर से पूछें।"),
+        "Iron": t("Not for everyone. Take only after a confirmed deficiency.", "हर किसी के लिए नहीं। कमी की पुष्टि के बाद ही लें।"),
+        "Painkillers": t("Do not combine them or exceed the label. Ask a pharmacist.", "इन्हें मिलाकर या लेबल से ज़्यादा न लें। फार्मासिस्ट से पूछें।")}
+    for k, v in topics.items():
+        with st.expander(k):
+            st.write(v)
 
-st.sidebar.divider()
-st.sidebar.caption("FitMind AI • Educational wellness tool")
+st.divider()
+st.caption(DISCLAIMER)
